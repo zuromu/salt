@@ -403,6 +403,8 @@ def build_crt(
     )
 
     subject_name = _get_dn(subject or kwargs)
+    if csr and not self_signed:
+        subject_name = _merge_dn(csr.subject, subject_name)
     builder = builder.subject_name(subject_name).issuer_name(
         signing_cert.subject if not self_signed else subject_name
     )
@@ -2639,6 +2641,20 @@ def _get_dn(dn):
         return cx509.Name(parsed)
 
     raise SaltInvocationError("Need string, list or dict to parse distinguished names")
+
+
+def _merge_dn(base, override):
+    """
+    Return the RDNs of ``override`` followed by the RDNs of ``base`` that
+    do not contain an attribute already set in ``override``.
+    """
+    overridden = {attr.oid for rdn in override.rdns for attr in rdn}
+    remaining = []
+    for rdn in base.rdns:
+        kept = [attr for attr in rdn if attr.oid not in overridden]
+        if kept:
+            remaining.append(cx509.RelativeDistinguishedName(kept))
+    return cx509.Name(list(override.rdns) + remaining)
 
 
 def pretty_hex(hex_str):

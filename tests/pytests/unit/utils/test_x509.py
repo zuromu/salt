@@ -3012,3 +3012,63 @@ def test_build_crl_malformed_date_raises_salt_invocation_error(
         salt.exceptions.SaltInvocationError, match=f"Invalid date.*{timestr}.*"
     ):
         x509.build_crl(ca_key, [{"serial_number": 1, timestr: "booh"}], ca_cert)
+
+
+def test_build_crt_keeps_csr_subject_attributes_not_overridden():
+    """
+    Signing a CSR must keep its subject attributes, and explicitly
+    requested attributes (arguments or signing policy) must replace only
+    the matching ones instead of dropping the whole CSR subject.
+    """
+    from cryptography.hazmat.primitives import hashes
+
+    ca_key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    ca_subject = cx509.Name([cx509.NameAttribute(cx509.oid.NameOID.COMMON_NAME, "ca")])
+    ca_cert = (
+        cx509.CertificateBuilder()
+        .subject_name(ca_subject)
+        .issuer_name(ca_subject)
+        .public_key(ca_key.public_key())
+        .serial_number(cx509.random_serial_number())
+        .not_valid_before(datetime.now(tz=timezone.utc) - timedelta(days=1))
+        .not_valid_after(datetime.now(tz=timezone.utc) + timedelta(days=365))
+        .sign(ca_key, hashes.SHA256())
+    )
+    key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    csr = (
+        cx509.CertificateSigningRequestBuilder()
+        .subject_name(
+            cx509.Name(
+                [
+                    cx509.NameAttribute(cx509.oid.NameOID.COUNTRY_NAME, "DE"),
+                    cx509.NameAttribute(cx509.oid.NameOID.COMMON_NAME, "server"),
+                    cx509.NameAttribute(cx509.oid.NameOID.USER_ID, "userid"),
+                ]
+            )
+        )
+        .sign(key, hashes.SHA256())
+    )
+
+    builder, _, _, _ = x509.build_crt(
+        ca_key, signing_cert=ca_cert, csr=csr, C="US", O="Org"
+    )
+    cert = builder.sign(ca_key, hashes.SHA256())
+
+    assert (
+        cert.subject.get_attributes_for_oid(cx509.oid.NameOID.COUNTRY_NAME)[0].value
+        == "US"
+    )
+    assert (
+        cert.subject.get_attributes_for_oid(cx509.oid.NameOID.ORGANIZATION_NAME)[
+            0
+        ].value
+        == "Org"
+    )
+    assert (
+        cert.subject.get_attributes_for_oid(cx509.oid.NameOID.COMMON_NAME)[0].value
+        == "server"
+    )
+    assert (
+        cert.subject.get_attributes_for_oid(cx509.oid.NameOID.USER_ID)[0].value
+        == "userid"
+    )

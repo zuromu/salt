@@ -396,6 +396,8 @@ def create_certificate(
         A **certificate signing request** to use as a base for generating the certificate:
 
         - Extensions not otherwise specified (arguments, signing_policy) are copied.
+        - Subject attributes not otherwise specified (arguments, signing_policy)
+          are copied, with the specified ones taking precedence.
         - If ``private_key`` and ``public_key`` are both unspecified, copies the embedded
           public key into the certificate. This step is skipped when creating self-signed
           certificates (missing ``signing_cert``).
