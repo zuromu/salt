@@ -5299,6 +5299,62 @@ async def test_master_failover_reinit_respects_master_alive_interval(
         assert not calls
 
 
+@pytest.mark.parametrize(
+    "event_tag,connected",
+    [("__master_connected", False), ("__master_disconnected", True)],
+)
+async def test_master_alive_job_waits_a_full_interval_after_connection_change(
+    minion_opts, event_tag, connected
+):
+    """
+    A master_alive job re-added after a connection change must not run on
+    start.  While the publish port stays unreachable, an immediate run fires
+    another disconnect event, which re-adds the job, and the minion
+    reconnects in a tight loop instead of waiting master_alive_interval.
+    """
+    minion = _master_alive_minion(minion_opts, 30)
+    minion.connected = connected
+    patches = []
+    if connected:
+        # The disconnect handler reconnects to the same master.
+        @tornado.gen.coroutine
+        def fake_eval_master(*args, **kwargs):
+            minion.connected = True
+            return "master1", MagicMock()
+
+        @tornado.gen.coroutine
+        def fake_coro(*args, **kwargs):
+            return None
+
+        req_channel = MagicMock()
+        req_channel.connect = fake_coro
+        patches = [
+            patch.object(minion, "eval_master", fake_eval_master),
+            patch.object(minion, "_fire_master_minion_start", fake_coro),
+            patch.object(minion, "_register_resources_with_master", fake_coro),
+            patch.object(
+                minion,
+                "_load_modules",
+                MagicMock(return_value=(None, None, None, None)),
+            ),
+            patch(
+                "salt.channel.client.AsyncReqChannel.factory",
+                MagicMock(return_value=req_channel),
+            ),
+        ]
+
+    with contextlib.ExitStack() as stack:
+        for patcher in patches:
+            stack.enter_context(patcher)
+        package = salt.utils.event.SaltEvent.pack(event_tag, {"master": "master1"})
+        await minion.handle_event(package)
+
+    calls = _alive_job_calls(minion.schedule.modify_job)
+    assert len(calls) == 1
+    assert calls[0].kwargs["name"] == "__master_alive_master1"
+    assert calls[0].kwargs["schedule"]["run_on_start"] is False
+
+
 async def test_master_req_channel_payload_fires_error_when_channel_none(minion_opts):
     """
     If a ``__master_req_channel_payload`` event is dispatched while

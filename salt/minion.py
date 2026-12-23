@@ -5776,6 +5776,7 @@ class Minion(MinionBase):
                             "jid_include": True,
                             "maxrunning": 1,
                             "return_job": False,
+                            "run_on_start": False,
                             "kwargs": {
                                 "master": self.opts["master"],
                                 "connected": True,
@@ -5828,6 +5829,7 @@ class Minion(MinionBase):
                         "jid_include": True,
                         "maxrunning": 1,
                         "return_job": False,
+                        "run_on_start": False,
                         "kwargs": {"master": self.opts["master"], "connected": True},
                     }
 
